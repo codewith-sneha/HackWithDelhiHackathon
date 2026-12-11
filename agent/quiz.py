@@ -30,6 +30,8 @@ _QUIZ_CACHE_LOCK = threading.Lock()
 
 _QUIZ_CACHE_TTL = 1800
 _QUIZ_CACHE_MAX = 100
+# Bounded lock stripes prevent duplicate generation for the same scope.
+_QUIZ_GENERATION_LOCKS = [threading.Lock() for _ in range(32)]
 
 
 def _get_cached_quiz(key):
@@ -225,6 +227,17 @@ def _validate(agent, data, kept: list, want: int) -> list[dict]:
 
 @router.post("/final", response_model=FinalQuizOut)
 def final_quiz(body: FinalQuizIn) -> FinalQuizOut:
+    return _build_final_quiz(body, prepare_only=False)
+
+
+@router.post("/prepare")
+def prepare_quiz(body: FinalQuizIn) -> dict:
+    # Only acknowledge preparation; never return questions or a signed token.
+    result = _build_final_quiz(body, prepare_only=True)
+    return {"ready": len(result.questions) == body.num_questions}
+
+
+def _build_final_quiz(body: FinalQuizIn, *, prepare_only: bool) -> FinalQuizOut:
     t_start = time.perf_counter()
     agent = core.get_agent()
     scope = core.Scope(body.video_id, _WHOLE_VIDEO, body.allowed_resources, body.course_id)
@@ -236,7 +249,7 @@ def final_quiz(body: FinalQuizIn) -> FinalQuizOut:
         raise HTTPException(status_code=404, detail="No transcript was found for this video.")
 
     video_end = max(c.end or 0.0 for c in video)
-    if body.pause_time < video_end - END_TOLERANCE:
+    if not prepare_only and body.pause_time < video_end - END_TOLERANCE:
         raise HTTPException(
             status_code=409,
             detail=f"The final quiz unlocks when the video ends ({core.fmt_ts(body.pause_time)} of {core.fmt_ts(video_end)} watched).",
@@ -255,75 +268,76 @@ def final_quiz(body: FinalQuizIn) -> FinalQuizOut:
         body.video_id,
         body.course_id,
         None if body.allowed_resources is None else tuple(sorted(body.allowed_resources)),
-        body.pause_time,
         n,
     )
 
-    cached = _get_cached_quiz(cache_key)
-    if cached is not None:
-        _log_timing("final", "cache_hit", t_start, questions=len(cached))
-        return FinalQuizOut(
-            quiz_token=_seal({"v": 1, "q": cached}),
-            questions=[
-                QuizQuestion(id=i, question=q["question"], options=q["options"], topic=q["topic"], origin=q["origin"])
-                for i, q in enumerate(cached, 1)
-            ],
-            counts=dict(Counter(q["origin"] for q in cached)),
-        )
+    # Final and preparation requests share the same full-lecture cache.
+    with _QUIZ_GENERATION_LOCKS[hash(cache_key) % len(_QUIZ_GENERATION_LOCKS)]:
+        cached = _get_cached_quiz(cache_key)
+        if cached is not None:
+            _log_timing("final", "cache_hit", t_start, questions=len(cached))
+            return FinalQuizOut(
+                quiz_token=_seal({"v": 1, "q": cached}),
+                questions=[
+                    QuizQuestion(id=i, question=q["question"], options=q["options"], topic=q["topic"], origin=q["origin"])
+                    for i, q in enumerate(cached, 1)
+                ],
+                counts=dict(Counter(q["origin"] for q in cached)),
+            )
 
-    _log_timing("final", "cache_miss", t_start)
-    n_doc = n // 2 if docs else 0
-    n_video = n - n_doc
-    t = time.perf_counter()
-    sampled_v = core.sample_evenly(_substantive(video), max(2 * n_video, 6))
-    sampled_d = core.sample_evenly(_substantive(docs), max(2 * n_doc, 4)) if docs else []
-    context, kept = _build_passages(sampled_v, sampled_d)
-    prompt = _prompt(context, n_video, n_doc)
-    _log_timing("final", "sample", t, passages=len(kept), wanted=n)
-
-    best: list[dict] = []
-    for attempt in range(1, 3):  # one retry if the model returned too few usable questions
-        if attempt > 1:
-            _log_timing("final", "retry", t_start, attempt=attempt, kept=len(best))
+        _log_timing("final", "cache_miss", t_start)
+        n_doc = n // 2 if docs else 0
+        n_video = n - n_doc
         t = time.perf_counter()
-        try:
-            raw = agent.llm(SYSTEM_QUIZ, prompt, json_mode=True, max_tokens=min(8000, 500 * n + 800))
-        except core.LLMUnavailable:
-            _log_timing("final", "generate", t, attempt=attempt, ok=False)
-            if best:
+        sampled_v = core.sample_evenly(_substantive(video), max(2 * n_video, 6))
+        sampled_d = core.sample_evenly(_substantive(docs), max(2 * n_doc, 4)) if docs else []
+        context, kept = _build_passages(sampled_v, sampled_d)
+        prompt = _prompt(context, n_video, n_doc)
+        _log_timing("final", "sample", t, passages=len(kept), wanted=n)
+
+        best: list[dict] = []
+        for attempt in range(1, 3):  # one retry if the model returned too few usable questions
+            if attempt > 1:
+                _log_timing("final", "retry", t_start, attempt=attempt, kept=len(best))
+            t = time.perf_counter()
+            try:
+                raw = agent.llm(SYSTEM_QUIZ, prompt, json_mode=True, max_tokens=min(8000, 500 * n + 800))
+            except core.LLMUnavailable:
+                _log_timing("final", "generate", t, attempt=attempt, ok=False)
+                if best:
+                    break
+                raise HTTPException(
+                    status_code=503,
+                    detail="The AI model is busy right now. Please try again in a few seconds.",
+                    headers={"Retry-After": "5"},
+                ) from None
+            _log_timing("final", "generate", t, attempt=attempt, ok=True, chars=len(raw or ""))
+            t = time.perf_counter()
+            quiz = _validate(agent, core.parse_json(raw or ""), kept, n)
+            _log_timing("final", "validate", t, attempt=attempt, kept=len(quiz), wanted=n)
+            if len(quiz) > len(best):
+                best = quiz
+            if len(best) >= max(1, n // 2):
                 break
+        if not best:
             raise HTTPException(
                 status_code=503,
-                detail="The AI model is busy right now. Please try again in a few seconds.",
+                detail="I couldn't build a reliable quiz from the course material yet. Please try again.",
                 headers={"Retry-After": "5"},
-            ) from None
-        _log_timing("final", "generate", t, attempt=attempt, ok=True, chars=len(raw or ""))
-        t = time.perf_counter()
-        quiz = _validate(agent, core.parse_json(raw or ""), kept, n)
-        _log_timing("final", "validate", t, attempt=attempt, kept=len(quiz), wanted=n)
-        if len(quiz) > len(best):
-            best = quiz
-        if len(best) >= max(1, n // 2):
-            break
-    if not best:
-        raise HTTPException(
-            status_code=503,
-            detail="I couldn't build a reliable quiz from the course material yet. Please try again.",
-            headers={"Retry-After": "5"},
+            )
+
+        if len(best) == n:
+            _store_cached_quiz(cache_key, best)
+
+        _log_timing("final", "total", t_start, questions=len(best), wanted=n)
+        return FinalQuizOut(
+            quiz_token=_seal({"v": 1, "q": best}),
+            questions=[
+                QuizQuestion(id=i, question=q["question"], options=q["options"], topic=q["topic"], origin=q["origin"])
+                for i, q in enumerate(best, 1)
+            ],
+            counts=dict(Counter(q["origin"] for q in best)),
         )
-
-    if len(best) == n:
-        _store_cached_quiz(cache_key, best)
-
-    _log_timing("final", "total", t_start, questions=len(best), wanted=n)
-    return FinalQuizOut(
-        quiz_token=_seal({"v": 1, "q": best}),
-        questions=[
-            QuizQuestion(id=i, question=q["question"], options=q["options"], topic=q["topic"], origin=q["origin"])
-            for i, q in enumerate(best, 1)
-        ],
-        counts=dict(Counter(q["origin"] for q in best)),
-    )
 
 
 #feedback

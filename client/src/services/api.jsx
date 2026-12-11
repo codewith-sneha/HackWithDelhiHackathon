@@ -70,6 +70,38 @@ const readError = async (res, fallback) => {
   return fallback;
 };
 
+export const quizPrepare = async ({
+  videoId,
+  pauseTime,
+  allowedResources,
+  numQuestions = 5,
+}) => {
+  const res = await fetch(
+    `${QUIZ_BASE}${QUIZ_PATH}/prepare`,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        video_id: videoId,
+        pause_time: pauseTime,
+        allowed_resources: allowedResources,
+        course_id: null,
+        num_questions: numQuestions,
+      }),
+    }
+  );
+
+  if (!res.ok) {
+    throw new Error(
+      await readError(res, "Quiz preparation failed.")
+    );
+  }
+
+  return res.json();
+};
+
 export const quizGenerate = async ({
   videoId,
   pauseTime,

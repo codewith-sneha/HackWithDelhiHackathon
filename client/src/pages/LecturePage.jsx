@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect } from "react";
+import { quizPrepare } from "../services/api";
 import { useParams, useNavigate } from "react-router-dom";
 import {
   ArrowLeft,
@@ -18,6 +19,7 @@ import { useVideoTime } from "../hooks/useVideoTime";
 
 const END_QUIZ_TRIGGER_RATIO = 0.98;
 const QUIZ_UNLOCK_SECONDS_BEFORE_END = 90;
+const QUIZ_PREPARE_RATIO = 0.80;
 
 const lectureData = {
   lecture_1: {
@@ -161,6 +163,44 @@ const LecturePlayer = ({ lectureId, lecture, navigate }) => {
   const [quizOpen, setQuizOpen] = useState(false);
   const [quizShown, setQuizShown] = useState(false);
   const [quizUnlocked, setQuizUnlocked] = useState(false);
+  const quizPreparedRef = useRef(null);
+
+useEffect(() => {
+  const video = videoRef.current;
+  if (!video) return;
+
+  const prepareQuiz = () => {
+    const duration = video.duration;
+
+    if (!duration || !Number.isFinite(duration)) return;
+
+    if (quizPreparedRef.current === lectureId) return;
+
+    if (video.currentTime / duration < QUIZ_PREPARE_RATIO)
+      return;
+
+    quizPreparedRef.current = lectureId;
+
+    quizPrepare({
+      videoId: lecture.id,
+      pauseTime: video.currentTime,
+      allowedResources: lecture.quizResources,
+      numQuestions: 5,
+    })
+      .then((data) => {
+        console.log("Quiz preparation:", data.ready);
+      })
+      .catch((err) => {
+        console.warn("Quiz preparation failed:", err);
+      });
+  };
+
+  video.addEventListener("timeupdate", prepareQuiz);
+
+  return () => {
+    video.removeEventListener("timeupdate", prepareQuiz);
+  };
+}, [lectureId, lecture.id, lecture.quizResources]);
 
   const initPlayer = (el) => {
     if (!el) return;
