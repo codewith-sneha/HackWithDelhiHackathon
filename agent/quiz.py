@@ -11,8 +11,9 @@ import random
 import re
 import secrets
 import time
-from collections import Counter
+from collections import Counter , OrderedDict
 from typing import Literal, Optional
+import threading
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
@@ -24,6 +25,37 @@ except ImportError:
 
 log = logging.getLogger("agent")
 router = APIRouter(prefix="/quiz", tags=["quiz"])
+_QUIZ_CACHE = OrderedDict()
+_QUIZ_CACHE_LOCK = threading.Lock()
+
+_QUIZ_CACHE_TTL = 1800
+_QUIZ_CACHE_MAX = 100
+
+
+def _get_cached_quiz(key):
+    with _QUIZ_CACHE_LOCK:
+        entry = _QUIZ_CACHE.get(key)
+
+        if entry is None:
+            return None
+
+        created_at, quiz = entry
+
+        if time.monotonic() - created_at >= _QUIZ_CACHE_TTL:
+            _QUIZ_CACHE.pop(key, None)
+            return None
+
+        _QUIZ_CACHE.move_to_end(key)
+        return quiz
+
+
+def _store_cached_quiz(key, quiz):
+    with _QUIZ_CACHE_LOCK:
+        _QUIZ_CACHE[key] = (time.monotonic(), quiz)
+        _QUIZ_CACHE.move_to_end(key)
+
+        while len(_QUIZ_CACHE) > _QUIZ_CACHE_MAX:
+            _QUIZ_CACHE.popitem(last=False)
 
 END_TOLERANCE = float(os.getenv("QUIZ_END_TOLERANCE", "15"))  
 CLIP_CHARS = int(os.getenv("QUIZ_CLIP_CHARS", "700"))         
@@ -218,6 +250,28 @@ def final_quiz(body: FinalQuizIn) -> FinalQuizOut:
     docs.sort(key=_doc_key)
 
     n = body.num_questions
+
+    cache_key = (
+        body.video_id,
+        body.course_id,
+        None if body.allowed_resources is None else tuple(sorted(body.allowed_resources)),
+        body.pause_time,
+        n,
+    )
+
+    cached = _get_cached_quiz(cache_key)
+    if cached is not None:
+        _log_timing("final", "cache_hit", t_start, questions=len(cached))
+        return FinalQuizOut(
+            quiz_token=_seal({"v": 1, "q": cached}),
+            questions=[
+                QuizQuestion(id=i, question=q["question"], options=q["options"], topic=q["topic"], origin=q["origin"])
+                for i, q in enumerate(cached, 1)
+            ],
+            counts=dict(Counter(q["origin"] for q in cached)),
+        )
+
+    _log_timing("final", "cache_miss", t_start)
     n_doc = n // 2 if docs else 0
     n_video = n - n_doc
     t = time.perf_counter()
@@ -257,6 +311,9 @@ def final_quiz(body: FinalQuizIn) -> FinalQuizOut:
             detail="I couldn't build a reliable quiz from the course material yet. Please try again.",
             headers={"Retry-After": "5"},
         )
+
+    if len(best) == n:
+        _store_cached_quiz(cache_key, best)
 
     _log_timing("final", "total", t_start, questions=len(best), wanted=n)
     return FinalQuizOut(
