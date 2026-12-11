@@ -1,5 +1,5 @@
-const API_BASE = "https://hackwithdelhihackathon.onrender.com";
-// const API_BASE = 'http://localhost:8000'
+const API_BASE =
+  import.meta.env.VITE_API_URL || "https://hackwithdelhihackathon.onrender.com";
 
 export const queryAssistant = async (
   question,
@@ -60,8 +60,11 @@ export const interviewFinish = async (payload) => {
   if (!res.ok) throw new Error("Interview finish failed");
   return res.json();
 };
+
+// ── Quiz API ──────────────────────────────────────────────────────────────────
 const QUIZ_BASE = import.meta.env.VITE_AGENT_URL || API_BASE;
 const QUIZ_PATH = "/api/quiz";
+
 const readError = async (res, fallback) => {
   try {
     const d = await res.json();
@@ -76,27 +79,22 @@ export const quizPrepare = async ({
   allowedResources,
   numQuestions = 5,
 }) => {
-  const res = await fetch(
-    `${QUIZ_BASE}${QUIZ_PATH}/prepare`,
-    {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        video_id: videoId,
-        pause_time: pauseTime,
-        allowed_resources: allowedResources,
-        course_id: null,
-        num_questions: numQuestions,
-      }),
-    }
-  );
+  const res = await fetch(`${QUIZ_BASE}${QUIZ_PATH}/prepare`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      video_id: videoId,
+      pause_time: pauseTime,
+      allowed_resources: allowedResources,
+      course_id: null,
+      num_questions: numQuestions,
+    }),
+  });
 
   if (!res.ok) {
-    throw new Error(
-      await readError(res, "Quiz preparation failed.")
-    );
+    throw new Error(await readError(res, "Quiz preparation failed."));
   }
 
   return res.json();
