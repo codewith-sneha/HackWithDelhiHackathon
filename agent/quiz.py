@@ -115,8 +115,7 @@ def _log_timing(stage: str, step: str, t0: float, **extra) -> None:
     Never logs question text, learner answers, feedback prose, prompts or course content.
     """
     tail = "".join(f" {k}={v}" for k, v in extra.items())
-    log.info("quiz.timing stage=%s step=%s ms=%d%s", stage, step, core._ms(t0), tail)
-
+    log.warning("quiz.timing stage=%s step=%s ms=%d%s", stage, step, core._ms(t0), tail)
 
 SYSTEM_QUIZ = """You write end-of-lesson quizzes for a video course.
 
