@@ -22,7 +22,8 @@ import {
 } from "../services/api";
 
 const DEEPGRAM_API_KEY = import.meta.env.VITE_DEEPGRAM_API_KEY || "";
-const FILLER_REGEX = /\b(um|uh|uhh|umm|like|you know|basically|actually|literally)\b/gi;
+const FILLER_REGEX =
+  /\b(um|uh|uhh|umm|like|you know|basically|actually|literally)\b/gi;
 
 function countFillers(text) {
   return (text.match(FILLER_REGEX) || []).length;
@@ -113,7 +114,9 @@ function useSpeechToText(onTranscript) {
     const SpeechRecognition =
       window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!SpeechRecognition) {
-      setError("Browser speech recognition unavailable. Please type your answer.");
+      setError(
+        "Browser speech recognition unavailable. Please type your answer.",
+      );
       return;
     }
 
@@ -151,7 +154,7 @@ function useSpeechToText(onTranscript) {
   return { recording, error, startRecording, stopRecording };
 }
 
-// ── Text-to-Speech with Speaking State ────────────────────────────────────────
+// ── Text-to-Speech with Chrome GC Fix ─────────────────────────────────────────
 function speakText(text, onStart, onEnd) {
   if (typeof window === "undefined" || !window.speechSynthesis || !text) {
     onEnd?.();
@@ -163,14 +166,22 @@ function speakText(text, onStart, onEnd) {
   utterance.rate = 0.95;
   utterance.pitch = 1;
   utterance.onstart = () => onStart?.();
-  utterance.onend = () => onEnd?.();
-  utterance.onerror = () => onEnd?.();
+  utterance.onend = () => {
+    window.__activeUtterance = null;
+    onEnd?.();
+  };
+  utterance.onerror = () => {
+    window.__activeUtterance = null;
+    onEnd?.();
+  };
+  window.__activeUtterance = utterance;
   window.speechSynthesis.speak(utterance);
 }
 
 function stopSpeaking() {
   if (typeof window !== "undefined" && window.speechSynthesis) {
     window.speechSynthesis.cancel();
+    window.__activeUtterance = null;
   }
 }
 
@@ -178,13 +189,21 @@ function stopSpeaking() {
 const ScoreBar = ({ label, value = 0 }) => (
   <div className="mb-3">
     <div className="flex justify-between text-xs mb-1">
-      <span className="text-gray-600 dark:text-gray-400 font-medium">{label}</span>
-      <span className="font-bold text-gray-800 dark:text-gray-100">{value}/100</span>
+      <span className="text-gray-600 dark:text-gray-400 font-medium">
+        {label}
+      </span>
+      <span className="font-bold text-gray-800 dark:text-gray-100">
+        {value}/100
+      </span>
     </div>
     <div className="h-2 bg-gray-100 dark:bg-gray-700 rounded-full overflow-hidden">
       <div
         className={`h-full rounded-full transition-all duration-700 ${
-          value >= 75 ? "bg-green-500" : value >= 50 ? "bg-yellow-500" : "bg-red-400"
+          value >= 75
+            ? "bg-green-500"
+            : value >= 50
+              ? "bg-yellow-500"
+              : "bg-red-400"
         }`}
         style={{ width: `${value}%` }}
       />
@@ -212,7 +231,9 @@ const Scorecard = ({ scorecard, recordingUrl, onClose, onRetry }) => {
               <span className="text-3xl font-bold text-gray-900 dark:text-white">
                 {scorecard.overall_score}
               </span>
-              <span className="text-xs text-gray-500 dark:text-gray-400">/ 100</span>
+              <span className="text-xs text-gray-500 dark:text-gray-400">
+                / 100
+              </span>
             </div>
             <p className="mt-3 text-sm text-gray-600 dark:text-gray-300 text-center leading-relaxed">
               {scorecard.summary}
@@ -222,19 +243,25 @@ const Scorecard = ({ scorecard, recordingUrl, onClose, onRetry }) => {
           {m && (
             <div className="grid grid-cols-3 gap-2 mb-4">
               <div className="bg-gray-50 dark:bg-gray-800 rounded-xl p-3 text-center">
-                <p className="text-[11px] text-gray-500 dark:text-gray-400">Pace</p>
+                <p className="text-[11px] text-gray-500 dark:text-gray-400">
+                  Pace
+                </p>
                 <p className="text-sm font-bold text-gray-900 dark:text-white">
                   {m.avg_wpm} WPM
                 </p>
               </div>
               <div className="bg-gray-50 dark:bg-gray-800 rounded-xl p-3 text-center">
-                <p className="text-[11px] text-gray-500 dark:text-gray-400">Fillers</p>
+                <p className="text-[11px] text-gray-500 dark:text-gray-400">
+                  Fillers
+                </p>
                 <p className="text-sm font-bold text-gray-900 dark:text-white">
                   {m.total_filler_words}
                 </p>
               </div>
               <div className="bg-gray-50 dark:bg-gray-800 rounded-xl p-3 text-center">
-                <p className="text-[11px] text-gray-500 dark:text-gray-400">Avg Time</p>
+                <p className="text-[11px] text-gray-500 dark:text-gray-400">
+                  Avg Time
+                </p>
                 <p className="text-sm font-bold text-gray-900 dark:text-white">
                   {m.avg_response_seconds}s
                 </p>
@@ -282,10 +309,19 @@ const Scorecard = ({ scorecard, recordingUrl, onClose, onRetry }) => {
             <p className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide mb-3">
               Scores
             </p>
-            <ScoreBar label="Technical Knowledge" value={scorecard.technical_knowledge} />
+            <ScoreBar
+              label="Technical Knowledge"
+              value={scorecard.technical_knowledge}
+            />
             <ScoreBar label="Communication" value={scorecard.communication} />
-            <ScoreBar label="Problem Solving" value={scorecard.problem_solving} />
-            <ScoreBar label="Answer Structure" value={scorecard.answer_structure} />
+            <ScoreBar
+              label="Problem Solving"
+              value={scorecard.problem_solving}
+            />
+            <ScoreBar
+              label="Answer Structure"
+              value={scorecard.answer_structure}
+            />
           </div>
 
           <div className="mb-3">
@@ -294,7 +330,10 @@ const Scorecard = ({ scorecard, recordingUrl, onClose, onRetry }) => {
             </p>
             <ul className="space-y-1">
               {(scorecard.strengths || []).map((s, i) => (
-                <li key={i} className="text-xs text-gray-700 dark:text-gray-300 flex gap-2">
+                <li
+                  key={i}
+                  className="text-xs text-gray-700 dark:text-gray-300 flex gap-2"
+                >
                   <span className="text-green-500 shrink-0">•</span>
                   <span>{s}</span>
                 </li>
@@ -308,7 +347,10 @@ const Scorecard = ({ scorecard, recordingUrl, onClose, onRetry }) => {
             </p>
             <ul className="space-y-1">
               {(scorecard.improvements || []).map((s, i) => (
-                <li key={i} className="text-xs text-gray-700 dark:text-gray-300 flex gap-2">
+                <li
+                  key={i}
+                  className="text-xs text-gray-700 dark:text-gray-300 flex gap-2"
+                >
                   <span className="text-orange-400 shrink-0">•</span>
                   <span>{s}</span>
                 </li>
@@ -322,7 +364,10 @@ const Scorecard = ({ scorecard, recordingUrl, onClose, onRetry }) => {
             </p>
             <ul className="space-y-1">
               {(scorecard.recommendations || []).map((s, i) => (
-                <li key={i} className="text-xs text-gray-700 dark:text-gray-300 flex gap-2">
+                <li
+                  key={i}
+                  className="text-xs text-gray-700 dark:text-gray-300 flex gap-2"
+                >
                   <span className="text-blue-400 shrink-0">→</span>
                   <span>{s}</span>
                 </li>
@@ -350,17 +395,24 @@ const Scorecard = ({ scorecard, recordingUrl, onClose, onRetry }) => {
   );
 };
 
-// ── Setup Screen ──────────────────────────────────────────────────────────────
-const SetupScreen = ({ onStart, loading }) => {
+// ── Setup Screen (Synced with Watched Lecture) ────────────────────────────────
+const SetupScreen = ({ onStart, loading, lectureTitle, videoId, pauseTime }) => {
   const [config, setConfig] = useState({
-    course: "Data Structures and Algorithms",
+    course: lectureTitle || "Photosynthesis & Cellular Processes",
     skill_level: "intermediate",
     interview_type: "mixed",
     num_questions: 5,
     candidate_name: "",
+    video_id: videoId || null,
+    pause_time: pauseTime ?? null,
   });
 
   const set = (k, v) => setConfig((c) => ({ ...c, [k]: v }));
+
+  const formatTs = (sec) => {
+    const s = Math.floor(sec || 0);
+    return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+  };
 
   const inputClass =
     "w-full border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 placeholder:text-gray-400 dark:placeholder:text-gray-500 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500";
@@ -385,6 +437,11 @@ const SetupScreen = ({ onStart, loading }) => {
           Face-to-face simulated interview with webcam, voice answers, live
           delivery metrics, and full session recording.
         </p>
+        {videoId && pauseTime > 0 && (
+          <div className="mt-2 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-green-50 dark:bg-green-900/30 border border-green-200 dark:border-green-800 text-[11px] font-semibold text-green-700 dark:text-green-300">
+            🎯 Synced with watched lecture (0:00 – {formatTs(pauseTime)})
+          </div>
+        )}
       </div>
 
       <div className="space-y-4 flex-1">
@@ -497,7 +554,6 @@ const VideoInterviewRoom = ({ config, sessionId, firstQuestion, onFinish }) => {
   const [aiSpeaking, setAiSpeaking] = useState(false);
   const [questionsAnswered, setQuestionsAnswered] = useState(0);
 
-  // Camera & Recording state
   const [cameraOn, setCameraOn] = useState(true);
   const [camError, setCamError] = useState(null);
   const [elapsedSec, setElapsedSec] = useState(0);
@@ -507,7 +563,7 @@ const VideoInterviewRoom = ({ config, sessionId, firstQuestion, onFinish }) => {
   const videoRecorderRef = useRef(null);
   const recordedChunksRef = useRef([]);
   const questionStartRef = useRef(Date.now());
-  const turnStatsRef = useRef([]); // { words, fillers, seconds }
+  const turnStatsRef = useRef([]);
 
   const handleTranscript = useCallback((text) => {
     setAnswer((prev) => (prev ? `${prev} ${text}` : text));
@@ -520,7 +576,6 @@ const VideoInterviewRoom = ({ config, sessionId, firstQuestion, onFinish }) => {
     stopRecording,
   } = useSpeechToText(handleTranscript);
 
-  // Start webcam + session video recording on mount
   useEffect(() => {
     let active = true;
     async function initMedia() {
@@ -538,7 +593,6 @@ const VideoInterviewRoom = ({ config, sessionId, firstQuestion, onFinish }) => {
           videoRef.current.srcObject = stream;
         }
 
-        // Start local video recording
         try {
           const recorder = new MediaRecorder(stream, {
             mimeType: MediaRecorder.isTypeSupported("video/webm;codecs=vp8,opus")
@@ -553,7 +607,9 @@ const VideoInterviewRoom = ({ config, sessionId, firstQuestion, onFinish }) => {
           videoRecorderRef.current = recorder;
         } catch {}
       } catch {
-        setCamError("Camera/mic permission denied. Continuing in audio/text mode.");
+        setCamError(
+          "Camera/mic permission denied. Continuing in audio/text mode.",
+        );
         setCameraOn(false);
       }
     }
@@ -575,7 +631,6 @@ const VideoInterviewRoom = ({ config, sessionId, firstQuestion, onFinish }) => {
     };
   }, [stopRecording]);
 
-  // Speak each new question & auto-mute STT while AI talks
   useEffect(() => {
     if (!currentQuestion) return;
     questionStartRef.current = Date.now();
@@ -600,7 +655,9 @@ const VideoInterviewRoom = ({ config, sessionId, firstQuestion, onFinish }) => {
       const rec = videoRecorderRef.current;
       if (!rec || rec.state === "inactive") {
         if (recordedChunksRef.current.length > 0) {
-          const blob = new Blob(recordedChunksRef.current, { type: "video/webm" });
+          const blob = new Blob(recordedChunksRef.current, {
+            type: "video/webm",
+          });
           resolve(URL.createObjectURL(blob));
         } else {
           resolve(null);
@@ -608,7 +665,9 @@ const VideoInterviewRoom = ({ config, sessionId, firstQuestion, onFinish }) => {
         return;
       }
       rec.onstop = () => {
-        const blob = new Blob(recordedChunksRef.current, { type: "video/webm" });
+        const blob = new Blob(recordedChunksRef.current, {
+          type: "video/webm",
+        });
         resolve(URL.createObjectURL(blob));
       };
       rec.stop();
@@ -770,7 +829,6 @@ const VideoInterviewRoom = ({ config, sessionId, firstQuestion, onFinish }) => {
             </button>
           </div>
 
-          {/* Animated AI Avatar */}
           <div className="my-4 relative flex items-center justify-center">
             {aiSpeaking && (
               <span className="absolute w-28 h-28 rounded-full bg-blue-500/20 animate-ping" />
@@ -786,7 +844,6 @@ const VideoInterviewRoom = ({ config, sessionId, firstQuestion, onFinish }) => {
             </div>
           </div>
 
-          {/* Live Question Caption */}
           <div className="w-full bg-gray-950/80 border border-gray-800 rounded-xl p-4 text-sm text-gray-100 leading-relaxed min-h-[76px] flex items-center justify-center text-center">
             {loading ? (
               <span className="flex items-center gap-2 text-gray-400">
@@ -819,19 +876,16 @@ const VideoInterviewRoom = ({ config, sessionId, firstQuestion, onFinish }) => {
             </div>
           )}
 
-          {/* Candidate Name Badge */}
           <div className="absolute top-3 left-3 px-2.5 py-1 rounded-full bg-black/60 backdrop-blur text-xs text-gray-200 font-medium">
             {config.candidate_name || "You"}
           </div>
 
-          {/* Listening Indicator */}
           {recording && (
             <div className="absolute top-3 right-3 px-2.5 py-1 rounded-full bg-red-600/90 text-xs font-semibold flex items-center gap-1.5 animate-pulse">
               <Mic size={12} /> Listening…
             </div>
           )}
 
-          {/* Bottom Camera/Mic Controls */}
           <div className="absolute bottom-3 left-1/2 -translate-x-1/2 flex items-center gap-2 bg-black/70 backdrop-blur px-3 py-1.5 rounded-full border border-gray-700">
             <button
               onClick={toggleCamera}
@@ -898,7 +952,7 @@ const VideoInterviewRoom = ({ config, sessionId, firstQuestion, onFinish }) => {
 };
 
 // ── Main Modal Container ──────────────────────────────────────────────────────
-const InterviewModal = ({ onClose }) => {
+const InterviewModal = ({ onClose, lectureTitle, videoId, pauseTime }) => {
   const [phase, setPhase] = useState("setup");
   const [config, setConfig] = useState(null);
   const [sessionId, setSessionId] = useState(null);
@@ -911,7 +965,10 @@ const InterviewModal = ({ onClose }) => {
     setLoading(true);
     try {
       const resp = await interviewStart(cfg);
-      setConfig(cfg);
+      setConfig({
+        ...cfg,
+        lecture_context: resp.lecture_context || "",
+      });
       setSessionId(resp.session_id);
       setFirstQuestion(resp.first_question);
       setPhase("interview");
@@ -976,7 +1033,13 @@ const InterviewModal = ({ onClose }) => {
         {/* Body */}
         <div className="flex-1 overflow-hidden">
           {phase === "setup" && (
-            <SetupScreen onStart={handleStart} loading={loading} />
+            <SetupScreen
+              onStart={handleStart}
+              loading={loading}
+              lectureTitle={lectureTitle}
+              videoId={videoId}
+              pauseTime={pauseTime}
+            />
           )}
           {phase === "interview" && (
             <VideoInterviewRoom
