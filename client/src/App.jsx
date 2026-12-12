@@ -2,6 +2,7 @@ import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import Dashboard from "./pages/Dashboard";
 import LecturePage from "./pages/LecturePage";
 import Profile from "./pages/Profile";
+import YouTubePage from "./pages/YouTubePage";
 import { useEffect } from "react";
 const App = () => {
   useEffect(() => {
@@ -14,12 +15,13 @@ const App = () => {
   }, []);
   return (
     <BrowserRouter>
-      <Routes>
-        <Route path="/" element={<Dashboard />} />
-        <Route path="/lecture/:lectureId" element={<LecturePage />} />
-        <Route path="*" element={<Navigate to="/" replace />} />
-        <Route path="/profile" element={<Profile />} />
-      </Routes>
+     <Routes>
+  <Route path="/" element={<Dashboard />} />
+  <Route path="/lecture/:lectureId" element={<LecturePage />} />
+  <Route path="/youtube" element={<YouTubePage />} />
+  <Route path="/profile" element={<Profile />} />
+  <Route path="*" element={<Navigate to="/" replace />} />
+</Routes>
     </BrowserRouter>
   );
 };

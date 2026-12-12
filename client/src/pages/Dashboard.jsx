@@ -273,6 +273,14 @@ const Dashboard = () => {
               <Brain size={15} />
               <span className="hidden sm:inline">Mock Interview</span>
             </button>
+           <button
+  onClick={() => navigate("/youtube")}
+  title="YouTube Learning"
+  className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-semibold text-red-600 dark:text-red-400 bg-red-500/10 hover:bg-red-500/20 transition"
+>
+ <PlayCircle size={17} />
+  <span className="hidden sm:inline">YouTube Learning</span>
+</button>
             <button
               onClick={() => navigate("/profile")}
               className="w-9 h-9 rounded-full bg-gradient-to-br from-[#3E3AF7] to-indigo-600 text-white flex items-center justify-center text-sm font-semibold shadow-lg hover:opacity-80 transition ring-2 ring-white dark:ring-gray-900"

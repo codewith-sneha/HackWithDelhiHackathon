@@ -7,6 +7,8 @@ export const queryAssistant = async (
   timestamp,
   history = [],
 ) => {
+  const isYouTube = /^[A-Za-z0-9_-]{11}$/.test(lectureId);
+
   const res = await fetch(`${API_BASE}/api/chat`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -16,10 +18,14 @@ export const queryAssistant = async (
       pause_time: timestamp,
       action: "auto",
       history,
-      allowed_resources: ["Photosynthesis — Study Notes.pdf"],
+      allowed_resources: isYouTube
+        ? []
+        : ["Photosynthesis — Study Notes.pdf"],
     }),
   });
+
   if (!res.ok) throw new Error("Query failed");
+
   const data = await res.json();
 
   console.log("Backend response:", data);
@@ -134,5 +140,29 @@ export const quizFeedback = async ({ quizToken, answers }) => {
   });
   if (!res.ok)
     throw new Error(await readError(res, "Could not check your answers."));
+  return res.json();
+};
+
+export const ingestYouTube = async (url) => {
+  const res = await fetch(
+    `${API_BASE}/youtube/ingest`,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        url: url.trim(),
+        course_id: null,
+      }),
+    }
+  );
+
+  if (!res.ok) {
+    throw new Error(
+      await readError(res, "Could not process YouTube video.")
+    );
+  }
+
   return res.json();
 };
