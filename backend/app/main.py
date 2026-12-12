@@ -9,7 +9,8 @@ sys.path.append(project_root)
 
 from app.services.qdrant_service import init_qdrant_collection
 
-from agent.app import router as agent_router
+from agent.app import router as agent_router, get_agent
+from agent.youtube_ingest import make_router
 from agent.quiz import router as quiz_router
 from app.routes.interview import router as interview_router
 
@@ -35,6 +36,7 @@ def startup_event():
 app.include_router(agent_router, prefix="/api", tags=["Agentic RAG"])
 app.include_router(quiz_router, prefix="/api", tags=["Quiz"])
 app.include_router(interview_router, prefix="/api")
+app.include_router(make_router(get_agent), tags=["YouTube"])
 
 @app.get("/health")
 def health_check():
