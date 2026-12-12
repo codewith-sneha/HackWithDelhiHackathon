@@ -19,7 +19,7 @@ from qdrant_client import QdrantClient, models
 load_dotenv()
 log = logging.getLogger("agent")
 
-from youtube_ingest import make_router
+from agent.youtube_ingest import make_router
 
 
 def _env(name: str, default: str) -> str:
