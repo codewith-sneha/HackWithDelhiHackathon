@@ -5,3 +5,4 @@ qdrant-client
 fastembed
 google-genai
 groq
+youtube-transcript-api

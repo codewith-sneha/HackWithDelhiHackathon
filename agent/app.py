@@ -19,6 +19,7 @@ from qdrant_client import QdrantClient, models
 load_dotenv()
 log = logging.getLogger("agent")
 
+from youtube_ingest import make_router
 
 
 def _env(name: str, default: str) -> str:
@@ -643,11 +644,11 @@ class LearningAgent:
         url = c.url or None
         if url and self.cfg.files_base_url and url.startswith("/"):
             url = self.cfg.files_base_url.rstrip("/") + url
-        if url:
-            if c.is_video and c.start is not None:
-                url += f"#t={int(c.start)}"
-            elif c.page:
-                url += f"#page={c.page}"
+        if c.is_video and c.start is not None:
+            if "youtube.com" in url or "youtu.be" in url:
+                url += f"&t={int(c.start)}s"
+        else:
+            url += f"#t={int(c.start)}"
         return Citation(
             n=n, source=c.source, kind=c.kind, label=c.label, start=c.start, end=c.end,
             page=c.page, slide=c.slide, seek_to=c.start if c.is_video else None,
@@ -979,3 +980,4 @@ try:
 except ImportError:
     from quiz import router as quiz_router   
 app.include_router(quiz_router)
+app.include_router(make_router(get_agent))
