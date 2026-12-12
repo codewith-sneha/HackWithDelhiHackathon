@@ -642,17 +642,29 @@ class LearningAgent:
 
     def _citation(self, n: int, c: Chunk) -> Citation:
         url = c.url or None
+
         if url and self.cfg.files_base_url and url.startswith("/"):
             url = self.cfg.files_base_url.rstrip("/") + url
-        if c.is_video and c.start is not None:
+
+        if c.is_video and c.start is not None and isinstance(url, str) and url:
             if "youtube.com" in url or "youtu.be" in url:
-                url += f"&t={int(c.start)}s"
-        else:
-            url += f"#t={int(c.start)}"
+                separator = "&" if "?" in url else "?"
+                url += f"{separator}t={int(c.start)}s"
+            else:
+                url += f"#t={int(c.start)}"
+
         return Citation(
-            n=n, source=c.source, kind=c.kind, label=c.label, start=c.start, end=c.end,
-            page=c.page, slide=c.slide, seek_to=c.start if c.is_video else None,
-            url=url, snippet=clip(c.text, 200),
+            n=n,
+            source=c.source,
+            kind=c.kind,
+            label=c.label,
+            start=c.start,
+            end=c.end,
+            page=c.page,
+            slide=c.slide,
+            seek_to=c.start if c.is_video else None,
+            url=url,
+            snippet=clip(c.text, 200),
         )
 
     @staticmethod
