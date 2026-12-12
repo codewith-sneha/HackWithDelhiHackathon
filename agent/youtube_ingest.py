@@ -6,6 +6,7 @@ import os
 import re
 import uuid
 from typing import Callable, Optional
+import requests
 from urllib.parse import parse_qs, urlparse
 
 from fastapi import APIRouter, HTTPException
@@ -61,6 +62,75 @@ def parse_video_id(url: str) -> Optional[str]:
                 vid = parts[1]
     return vid if vid and _ID_RE.fullmatch(vid) else None
 
+def fetch_supadata_transcript(video_id: str) -> list[dict]:
+    api_key = os.getenv("SUPADATA_API_KEY")
+
+    if not api_key:
+        raise TranscriptUnavailable(
+            "Supadata API key is not configured."
+        )
+
+    try:
+        response = requests.get(
+            "https://api.supadata.ai/v1/transcript",
+            headers={"x-api-key": api_key},
+            params={
+                "url": f"https://www.youtube.com/watch?v={video_id}",
+                "lang": "en",
+                "text": "false",
+                "mode": "native",
+            },
+            timeout=60,
+        )
+
+        if response.status_code != 200:
+            log.warning(
+                "Supadata returned HTTP %s for %s",
+                response.status_code,
+                video_id,
+            )
+            raise TranscriptUnavailable(
+                f"Supadata transcript request failed ({response.status_code})."
+            )
+
+        data = response.json()
+        content = data.get("content")
+
+        if not isinstance(content, list) or not content:
+            raise TranscriptUnavailable(
+                "No timestamped transcript available from Supadata."
+            )
+
+        if data.get("lang") != "en":
+            raise TranscriptUnavailable(
+                "English transcript is unavailable."
+            )
+
+        segments = [
+            {
+                "text": item["text"],
+                "start": float(item["offset"]) / 1000,
+                "duration": float(item["duration"]) / 1000,
+            }
+            for item in content
+        ]
+
+        log.info("Supadata transcript fetched for %s", video_id)
+
+        return sorted(segments, key=lambda s: s["start"])
+
+    except TranscriptUnavailable:
+        raise
+
+    except Exception as e:
+        log.warning(
+            "Supadata failed for %s: %s",
+            video_id,
+            type(e).__name__,
+        )
+        raise TranscriptUnavailable(
+            "Could not retrieve transcript from Supadata."
+        ) from e
 
 # ---------- 2. captions ----------
 def fetch_transcript(video_id: str) -> list[dict]:
@@ -87,8 +157,14 @@ def fetch_transcript(video_id: str) -> list[dict]:
         if name in ("VideoUnavailable", "VideoUnplayable", "InvalidVideoId"):
             raise TranscriptUnavailable("This video is unavailable or private.") from e
         if name in ("IpBlocked", "RequestBlocked"):
-            raise TranscriptUnavailable("YouTube blocked the transcript request from this server.") from e
-        raise TranscriptUnavailable(f"Couldn't fetch the transcript ({name}).") from e
+            log.info(
+                "YouTube blocked request for %s. Trying Supadata.",
+                video_id,
+            )
+            return fetch_supadata_transcript(video_id)
+        raise TranscriptUnavailable(
+            f"Couldn't fetch the transcript ({name})."
+        ) from e
 
 
 # ---------- 3. captions -> chunks (~30 s each, with real start/end times) ----------
